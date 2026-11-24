@@ -5,11 +5,13 @@ Run:     python test_bm25.py
          python test_bm25.py "How many servos can a robot have?" --top-k 3
          python test_bm25.py G101 C301 --preview-chars 2500
 
-Each PDF page is one document. Scores measure lexical relevance, not confidence.
+Each PDF page is one document. The index is cached in <pdf>.bm25.pkl and
+rebuilt when the PDF changes (or with --rebuild). Scores measure lexical relevance, not confidence.
 """
 
 import argparse
 from pathlib import Path
+import pickle
 import re
 from time import perf_counter
 
@@ -44,6 +46,7 @@ def main():
     parser.add_argument("--pdf", type=Path, default=Path(__file__).with_name("BIOBUZZ_Competition_Manual_TU01.pdf"))
     parser.add_argument("--top-k", type=positive_int, default=3)
     parser.add_argument("--preview-chars", type=positive_int, default=1000)
+    parser.add_argument("--rebuild", action="store_true", help="ignore the cached index")
     args = parser.parse_args()
 
     try:
@@ -55,22 +58,40 @@ def main():
     if not args.pdf.is_file():
         parser.error(f"PDF not found: {args.pdf}")
 
+    # Cache is only valid for the exact PDF it was built from.
+    cache_path = args.pdf.with_suffix(".bm25.pkl")
+    stat = args.pdf.stat()
+    pdf_key = (stat.st_size, stat.st_mtime_ns)
+
     started = perf_counter()
-    reader = PdfReader(args.pdf)
-    pages = []
-    corpus = []
-    for page_number, page in enumerate(reader.pages, start=1):
-        text = page.extract_text() or ""
-        tokens = tokenize(text)
-        if tokens:
-            pages.append((page_number, text))
-            corpus.append(tokens)
+    cached = None
+    if cache_path.is_file() and not args.rebuild:
+        try:
+            with cache_path.open("rb") as f:
+                cached = pickle.load(f)
+        except Exception:
+            cached = None  # corrupt or from an incompatible version: rebuild
+    if cached and cached["key"] == pdf_key:
+        pages, index = cached["pages"], cached["index"]
+        print(f"Loaded cached index ({len(pages)} pages) in {perf_counter() - started:.4f}s")
+    else:
+        reader = PdfReader(args.pdf)
+        pages = []
+        corpus = []
+        for page_number, page in enumerate(reader.pages, start=1):
+            text = page.extract_text() or ""
+            tokens = tokenize(text)
+            if tokens:
+                pages.append((page_number, text))
+                corpus.append(tokens)
 
-    if not corpus:
-        parser.exit(1, "No searchable text found. Scanned PDFs need OCR first.\n")
+        if not corpus:
+            parser.exit(1, "No searchable text found. Scanned PDFs need OCR first.\n")
 
-    index = BM25Plus(corpus, k1=1.5, b=0.75, delta=1.0)
-    print(f"Indexed {len(pages)}/{len(reader.pages)} PDF pages in {perf_counter() - started:.2f}s")
+        index = BM25Plus(corpus, k1=1.5, b=0.75, delta=1.0)
+        print(f"Indexed {len(pages)}/{len(reader.pages)} PDF pages in {perf_counter() - started:.2f}s")
+        with cache_path.open("wb") as f:
+            pickle.dump({"key": pdf_key, "pages": pages, "index": index}, f)
 
     for query in args.queries:
         started = perf_counter()
