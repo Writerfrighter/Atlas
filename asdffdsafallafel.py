@@ -1,5 +1,9 @@
 
 import sys
+
+# Keep unusual PDF characters from crashing Windows console output.
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(errors="backslashreplace")
 """Search the competition manual with BM25+ using a typed query."""
 from pathlib import Path
 import pickle
@@ -12,7 +16,6 @@ TOP_K = 3
 PREVIEW_CHARS = 1000
 REBUILD_INDEX = False
 import time
-query = input("Hello good sir what is your query \n ")
 import re
 import threading
 from pathlib import Path
@@ -97,6 +100,58 @@ def run_bm25_search(query):
         page_number, text = pages[i]
         print(f"\n{rank}. PDF page {page_number} | BM25+ score: {scores[i]:.4f}")
         print(excerpt(text, query_tokens, PREVIEW_CHARS))
+
+def print_retrieved_rules(
+    documents,
+    metadatas,
+    distances,
+    scoring_strategy,
+    scoring_rule_ids,
+    query_type,
+    scoring_reference_query,
+    max_rule_chars,
+):
+    """Print retrieved rule details and return the context entries."""
+    context_parts = []
+    print("\nRetrieved rule:")
+
+    for index, document in enumerate(documents):
+        metadata = (
+            metadatas[index]
+            if index < len(metadatas) and metadatas[index]
+            else {}
+        )
+
+        rule_id = (
+            metadata.get("rule")
+            or metadata.get("rule_id")
+            or metadata.get("rule_number")
+            or metadata.get("id")
+            or f"Result {index + 1}"
+        )
+
+        if scoring_strategy and rule_id not in scoring_rule_ids:
+            continue
+
+        excerpt_limit = (
+            5000
+            if query_type == "motor_types"
+            else 850
+            if scoring_reference_query and query_type != "fouls"
+            else max_rule_chars
+        )
+        excerpt = str(document)[:excerpt_limit]
+
+        print(f"ID: {rule_id}")
+
+        if index < len(distances):
+            print(f"Distance: {distances[index]:.4f}")
+
+        print(f"Excerpt: {excerpt}")
+        context_parts.append(f"{rule_id}: {excerpt}")
+
+    return context_parts
+
 
 def run_bot(query):
     # ============================================================
@@ -331,6 +386,9 @@ def run_bot(query):
         # Questions with an exact rule mapping use only that rule, avoiding
         # unrelated semantic matches (for example, motor model lists for a count).
         direct_rule_id = DIRECT_RULES.get(query_type)
+        requested_rule = re.search(r"\b([A-Z]\d{3})\b", query.upper())
+        if requested_rule:
+            direct_rule_id = requested_rule.group(1)
         start = time.perf_counter()
         if direct_rule_id:
             try:
@@ -406,47 +464,17 @@ def run_bot(query):
             print("[ERROR] No rule retrieved.")
             sys.exit(1)
 
-        # For strategy querys, use point-scoring rules only. The scoring table
-        # itself is added separately because the rule-only index omits tables.
-        context_parts = []
-
-        print("\nRetrieved rule:")
-
-        for index, document in enumerate(documents):
-            metadata = (
-                metadatas[index]
-                if index < len(metadatas) and metadatas[index]
-                else {}
-            )
-
-            rule_id = (
-                metadata.get("rule")
-                or metadata.get("rule_id")
-                or metadata.get("rule_number")
-                or metadata.get("id")
-                or f"Result {index + 1}"
-            )
-
-            if scoring_strategy and rule_id not in SCORING_RULE_IDS:
-                continue
-
-            excerpt_limit = (
-                5000
-                if query_type == "motor_types"
-                else
-                850
-                if scoring_reference_query and query_type != "fouls"
-                else MAX_RULE_CHARS
-            )
-            excerpt = str(document)[:excerpt_limit]
-
-            print(f"ID: {rule_id}")
-
-            if index < len(distances):
-                print(f"Distance: {distances[index]:.4f}")
-
-            print(f"Excerpt: {excerpt}")
-            context_parts.append(f"{rule_id}: {excerpt}")
+        # For strategy queries, print point-scoring rules and build context.
+        context_parts = print_retrieved_rules(
+            documents,
+            metadatas,
+            distances,
+            scoring_strategy,
+            SCORING_RULE_IDS,
+            query_type,
+            scoring_reference_query,
+            MAX_RULE_CHARS,
+        )
 
         # 5. Use a minimal prompt
         context = "\n".join(context_parts)
@@ -568,7 +596,7 @@ def run_bot(query):
                     flush=True,
                 )
                 frame_index += 1
-                loading_done.wait(0.12)
+                loading_done.wait(0.5)
 
         loading_thread = threading.Thread(target=show_loading_screen, daemon=True)
         loading_thread.start()
@@ -658,4 +686,6 @@ def run_bot(query):
 
 
 
-run_bot(query)
+if __name__ == "__main__":
+    query = input("Enter your query: ")
+    run_bot(query)
