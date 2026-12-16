@@ -1,9 +1,10 @@
 """Search the competition manual with BM25+.
 
-Install: python -m pip install pypdf rank-bm25
+Install: python -m pip install pypdf rank-bm25 chromadb ollama
 Run:     python test_bm25.py
          python test_bm25.py "How many servos can a robot have?" --top-k 3
          python test_bm25.py G101 C301 --preview-chars 2500
+         python asdf.py "How many servos can a robot have?" --rerank
 
 Each PDF page is one document. The index is cached in <pdf>.bm25.pkl and
 rebuilt when the PDF changes (or with --rebuild). Scores measure lexical relevance, not confidence.
