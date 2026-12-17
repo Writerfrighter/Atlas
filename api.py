@@ -9,6 +9,18 @@ app = FastAPI(
     description="API for asking questions about FTC rules.",
     version="1.0.0"
 )
+from fastapi.middleware.cors import CORSMiddleware
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "https://atlas-b1d1c.web.app",
+        "https://atlas-b1d1c.firebaseapp.com",
+        "http://localhost:5173",
+    ],
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+)
 
 
 class Question(BaseModel):
