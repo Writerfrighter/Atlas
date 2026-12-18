@@ -1,4 +1,4 @@
-
+﻿
 import sys
 
 # Keep unusual PDF characters from crashing Windows console output.
@@ -162,7 +162,7 @@ def run_bot(query):
     # SPEED TEST CONFIGURATION
     # ============================================================
 
-    MODEL = "qwen2.5:3b"
+    MODEL = "qwen2.5:1.5b"
     EMBED_MODEL = "nomic-embed-text:latest"
 
     DB_PATH = str(Path(__file__).resolve().with_name("biobuzz_db"))
